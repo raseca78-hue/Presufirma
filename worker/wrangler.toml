@@ -1,0 +1,16 @@
+# Servidor de PresuFirma para los PDF de la firma a distancia.
+# Guarda los PDF CIFRADOS (la clave nunca llega aquí: va solo en el enlace del cliente).
+name = "presufirma-pdf"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Wrangler crea el espacio KV solo la primera vez que se publica.
+[[kv_namespaces]]
+binding = "PDFS"
+
+[vars]
+# Orígenes que pueden usar el servidor (la app publicada y el desarrollo en local).
+ALLOWED_ORIGINS = "https://raseca78-hue.github.io,http://localhost:4173,http://localhost:5173"
+# Días que se guarda cada PDF.
+TTL_DAYS = "120"
