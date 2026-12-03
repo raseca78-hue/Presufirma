@@ -1,5 +1,5 @@
 /**
- * Servidor mínimo de PresuFirma (Cloudflare Worker + KV).
+ * Servidor mínimo de PresuFirma (Cloudflare Worker + KV). Sirve también la app (carpeta dist).
  *
  * - POST   /pdf        (Authorization: Bearer <clave>)  cuerpo = PDF cifrado → { id }
  * - GET    /pdf/:id    → PDF cifrado (cualquiera con el enlace; sin la clave del enlace no se puede leer)
@@ -11,6 +11,7 @@
  */
 export interface Env {
   PDFS: KVNamespace;
+  ASSETS: Fetcher;
   ALLOWED_ORIGINS: string;
   TTL_DAYS: string;
 }
@@ -89,7 +90,9 @@ export default {
         await env.PDFS.delete(`pdf:${m[1]}`);
         return json({ ok: true }, 200, h);
       }
-      return json({ error: 'No encontrado.' }, 404, h);
+      if (path === '/pdf' || path.startsWith('/pdf/') || path === '/estado') return json({ error: 'No encontrado.' }, 404, h);
+      // Cualquier otra ruta es la app.
+      return env.ASSETS.fetch(req);
     } catch {
       return json({ error: 'Error del servidor.' }, 500, h);
     }

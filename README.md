@@ -2,7 +2,7 @@
 
 Presupuestos de obra desde el móvil que el cliente **firma con el dedo**: a distancia, con un enlace por WhatsApp, o en persona.
 
-**App:** https://raseca78-hue.github.io/presufirma/
+**App:** https://presufirma.aulavia.workers.dev
 
 ## Cómo se usa
 1. **Ajustes**: nombre de la empresa y teléfono de WhatsApp (a ese número te llegan las firmas). Opcional: tu firma, IVA y condiciones por defecto.
@@ -13,11 +13,11 @@ Presupuestos de obra desde el móvil que el cliente **firma con el dedo**: a dis
 5. O pulsa **Firmar aquí, en persona** y deja que el cliente firme en tu móvil.
 6. **PDF** para enviar o imprimir; **PDF firmado** con las firmas y el registro de firma.
 
-## Servidor de PDF (Cloudflare)
-Los presupuestos en PDF se envían cifrados a un Worker de Cloudflare (carpeta `worker/`, Workers KV, plan gratuito).
-- Se publica desde Cloudflare: Workers & Pages → Create → Import a repository → `presufirma`, directorio raíz `worker`.
-- Su dirección (`https://presufirma-pdf.….workers.dev`) se pone en `VITE_PDF_SERVER` de `.github/workflows/pages.yml`.
-- El primer móvil que sube un PDF queda vinculado (Ajustes → «Envío de PDF a distancia» muestra su clave para usarla en otro móvil).
+## Publicación (Cloudflare)
+Un solo Worker de Cloudflare (`wrangler.toml`) sirve la app (`dist/`) y el servidor de PDF cifrados (`worker/src/index.ts`, Workers KV, plan gratuito).
+- Cloudflare está conectado al repositorio: **cada push a `main` se publica solo** (npm run build + wrangler deploy).
+- El primer móvil que sube un PDF queda vinculado al servidor (Ajustes → «Envío de PDF a distancia» muestra su clave para usarla en otro móvil).
+- Hay también una copia en GitHub Pages (`.github/workflows/pages.yml`) que usa el mismo servidor.
 
 ## Instalar en el iPhone
 Abre la dirección en Safari → Compartir → «Añadir a pantalla de inicio».
@@ -33,4 +33,4 @@ npm test           # tests unitarios
 npm run e2e        # recorridos completos con Playwright (necesita Chrome)
 npm run build
 ```
-Cada `git push` a `main` publica en GitHub Pages (`.github/workflows/pages.yml`).
+Cada `git push` a `main` publica en Cloudflare (y en GitHub Pages, si está activado).

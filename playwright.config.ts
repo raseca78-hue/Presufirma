@@ -27,7 +27,7 @@ export default defineConfig({
     },
     {
       // Servidor de PDF (el mismo Worker que va a Cloudflare) en local y con datos nuevos en cada prueba.
-      command: 'rm -rf .wrangler-e2e && npx wrangler dev --config worker/wrangler.toml --local --port 8787 --persist-to .wrangler-e2e',
+      command: 'rm -rf .wrangler-e2e && npx wrangler dev --local --port 8787 --persist-to .wrangler-e2e',
       url: 'http://localhost:8787/estado',
       reuseExistingServer: false,
       timeout: 90_000,

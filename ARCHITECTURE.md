@@ -38,5 +38,5 @@ src/components/ vista del presupuesto, formulario de firma, lienzo, campos
 src/screens/    Inicio, Lista, Editor, Detalle, Enviar, Firmar en persona, Firma del cliente, Recibir, Ajustes
 tests/unit      Vitest (lógica y base de datos)
 tests/e2e       Playwright (390×844), con el Worker en local (wrangler dev)
-worker/         servidor de PDF cifrados (Cloudflare Worker)
+worker/         servidor de PDF cifrados; wrangler.toml publica app + servidor en un Worker
 ```

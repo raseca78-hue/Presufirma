@@ -7,8 +7,23 @@ import type { Remoto } from './types';
 
 export class CloudError extends Error {}
 
-/** Dirección del servidor, fijada al publicar la app. Vacía si no hay servidor configurado. */
-export const PDF_SERVER: string = (import.meta.env?.VITE_PDF_SERVER as string | undefined)?.replace(/\/+$/, '') ?? '';
+/** Servidor publicado en Cloudflare (sirve también la propia app). */
+export const DEFAULT_PDF_SERVER = 'https://presufirma.aulavia.workers.dev';
+
+/**
+ * Dirección del servidor de PDF:
+ * - la fijada al compilar (VITE_PDF_SERVER; vacía en las pruebas sin servidor),
+ * - si no, la propia web cuando la app se abre desde Cloudflare,
+ * - si no (p. ej. la copia de GitHub Pages), el servidor de Cloudflare.
+ */
+function resolveServer(): string {
+  const env = import.meta.env?.VITE_PDF_SERVER as string | undefined;
+  if (env !== undefined) return env.replace(/\/+$/, '');
+  if (typeof location !== 'undefined' && location.hostname.endsWith('.workers.dev')) return location.origin;
+  return DEFAULT_PDF_SERVER;
+}
+
+export const PDF_SERVER: string = resolveServer();
 
 function b64url(bytes: Uint8Array): string {
   let bin = '';
