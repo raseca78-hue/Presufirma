@@ -115,3 +115,9 @@ export function parseIvaPct(input: string): Parsed {
 export function formatPct(v: number): string {
   return `${String(v).replace('.', ',')} %`;
 }
+
+/** Total con IVA de lo que ve el cliente (partidas o PDF adjunto). */
+export function snapshotTotals(s: { partidas: { cantidadMilli: number; precioCents: number }[]; ivaPct: number; pdf?: { totalCents: number } }): Totals {
+  if (s.pdf) return { baseCents: s.pdf.totalCents, ivaCents: 0, totalCents: s.pdf.totalCents };
+  return computeTotals(s.partidas, s.ivaPct);
+}

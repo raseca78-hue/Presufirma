@@ -28,3 +28,5 @@ capturas
 test-results
 playwright-report
 dev-dist
+.wrangler
+.wrangler-e2e

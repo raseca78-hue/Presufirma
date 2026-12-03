@@ -171,3 +171,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero .lbl { font-size: 13px; opacity: 0.9; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand svg { flex-shrink: 0; }
+.pdf-viewer { display: flex; flex-direction: column; gap: 8px; }
+.pdf-pages { display: flex; flex-direction: column; gap: 10px; }
+.pdf-pages canvas { width: 100%; height: auto; display: block; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,0.15); }
+.doc-file { display: flex; align-items: center; gap: 12px; }
+.doc-file .ico { width: 40px; height: 48px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.doc-file .meta { display: flex; flex-direction: column; min-width: 0; }
+.doc-file .meta strong { overflow-wrap: anywhere; }
+.seg-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #e9e4de; border-radius: 12px; padding: 4px; gap: 4px; }
+.seg-tabs button { min-height: 44px; border: none; border-radius: 9px; background: transparent; font-weight: 600; cursor: pointer; color: var(--muted); }
+.seg-tabs button[aria-pressed='true'] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }

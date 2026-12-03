@@ -27,6 +27,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+        env:
+          # Dirección del servidor de PDF en Cloudflare (carpeta worker/). Vacía = envío de PDF a distancia desactivado.
+          VITE_PDF_SERVER: ''
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

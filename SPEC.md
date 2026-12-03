@@ -20,10 +20,13 @@
 11. **PDF.** Sin firmar (con huecos para firmar a mano) y firmado (con firmas y registro). El cliente puede descargar su copia.
 12. **Datos.** Todo en el móvil (IndexedDB), funciona sin conexión, copia de seguridad para exportar/importar y borrado total.
 
+13. **Presupuesto en PDF (v1.1).** Dado un PDF hecho en otro programa, cuando lo adjunto e indico su total, entonces el cliente lo ve completo (todas las páginas), acepta ese total y firma. La firma queda ligada a la huella SHA-256 del PDF. Si el PDF cambia, no coincide. A distancia, el PDF viaja cifrado (AES-GCM 256) por el servidor de Cloudflare y la clave solo está en el enlace.
+
 ## Fuera de alcance (v1)
 - Sincronizar entre varios móviles o usuarios.
 - Firma con certificado digital (la firma manuscrita en pantalla es una firma electrónica simple).
 - Facturas, logotipo en el PDF, adjuntar fotos o planos al presupuesto.
+- Leer automáticamente el total de un PDF adjunto (se indica a mano).
 
 ## Legal
 - Firma electrónica simple (Reglamento eIDAS 910/2014): válida como aceptación, con su valor probatorio reforzado por el registro de firma y la huella.

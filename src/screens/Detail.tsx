@@ -6,6 +6,8 @@ import { cancelEnvio, deletePresupuesto, duplicatePresupuesto, getSettings, Repo
 import { ErrorBox } from '../components/Fields';
 import { Loading, NotFound, Screen } from '../components/Layout';
 import { PresupuestoView } from '../components/PresupuestoView';
+import { PdfSlot } from '../components/PdfSlot';
+import { useArchivo } from '../components/useArchivo';
 import { StatusBadge } from '../components/StatusBadge';
 import { shareOrDownload } from '../lib/browser';
 import { formatDateTime, isExpired, formatDay, validUntil } from '../lib/dates';
@@ -30,6 +32,7 @@ function DetailInner({ p, snapshot }: { p: Presupuesto; snapshot: ReturnType<typ
   const [nota, setNota] = useState(p.notaPrivada);
   const [notaSaved, setNotaSaved] = useState(false);
   const respuesta = params.get('respuesta');
+  const archivo = useArchivo(p.pdf);
 
   useEffect(() => {
     if (p.firma) verifyFirma(p.firma).then(setIntegrity).catch(() => setIntegrity(false));
@@ -51,8 +54,16 @@ function DetailInner({ p, snapshot }: { p: Presupuesto; snapshot: ReturnType<typ
   const pdf = () => run(async () => {
     const { buildPdf, pdfFileName } = await import('../lib/pdf');
     const extra = p.firma ? { huellaTexto: await textHash(p.firma.snapshot, p.firma.firmante) } : {};
-    const doc = buildPdf(snapshot, p.firma, extra);
-    await shareOrDownload(doc.output('blob'), pdfFileName(snapshot, !!p.firma), `Presupuesto ${snapshot.numero}`);
+    const title = `Presupuesto ${snapshot.numero}`;
+    if (p.pdf) {
+      if (!archivo.bytes) throw new RepoError(archivo.error ?? 'El PDF aún se está cargando.');
+      if (!p.firma) return void (await shareOrDownload(new Blob([archivo.bytes], { type: 'application/pdf' }), p.pdf.nombre, title));
+      const { buildSignedPdf } = await import('../lib/pdfsign');
+      const signed = await buildSignedPdf(archivo.bytes, snapshot, p.firma, extra);
+      await shareOrDownload(new Blob([signed as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }), pdfFileName(snapshot, true), title);
+      return;
+    }
+    await shareOrDownload(buildPdf(snapshot, p.firma, extra).output('blob'), pdfFileName(snapshot, !!p.firma), title);
   });
   const duplicate = () => run(async () => navigate(`/p/${await duplicatePresupuesto(db, p.id)}/editar`));
   const remove = () => {
@@ -121,7 +132,7 @@ function DetailInner({ p, snapshot }: { p: Presupuesto; snapshot: ReturnType<typ
           : <button type="button" className="btn secondary" onClick={duplicate} disabled={busy}>Duplicar</button>}
       </div>
 
-      <PresupuestoView s={snapshot} />
+      <PresupuestoView s={snapshot} pdfSlot={snapshot.pdf && <PdfSlot bytes={archivo.bytes} error={archivo.error} paginas={snapshot.pdf.paginas} />} />
 
       <div className="card">
         <div className="field">

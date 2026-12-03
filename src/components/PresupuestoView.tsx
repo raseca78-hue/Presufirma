@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react';
 import { formatDay, validUntil } from '../lib/dates';
 import { computeTotals, formatCents, formatPct, formatQty, lineTotalCents } from '../lib/money';
 import type { Snapshot } from '../lib/types';
 
 /** El presupuesto tal como lo ve el cliente. */
-export function PresupuestoView({ s }: { s: Snapshot }) {
-  const t = computeTotals(s.partidas, s.ivaPct);
+export function PresupuestoView({ s, pdfSlot }: { s: Snapshot; pdfSlot?: ReactNode }) {
+  const t = s.pdf ? { baseCents: 0, ivaCents: 0, totalCents: s.pdf.totalCents } : computeTotals(s.partidas, s.ivaPct);
   const e = s.empresa;
   const c = s.cliente;
   return (
@@ -34,6 +35,21 @@ export function PresupuestoView({ s }: { s: Snapshot }) {
         <strong>{s.obra.titulo}</strong>
         {s.obra.direccion && <span className="sub">{s.obra.direccion}</span>}
       </section>
+      {s.pdf ? (
+        <>
+          <section className="doc-sec">
+            <h3>Presupuesto en PDF</h3>
+            <div className="doc-file">
+              <span className="ico">PDF</span>
+              <span className="meta"><strong>{s.pdf.nombre}</strong><span className="sub">{s.pdf.paginas} {s.pdf.paginas === 1 ? 'página' : 'páginas'}</span></span>
+            </div>
+            {pdfSlot}
+          </section>
+          <dl className="totals">
+            <dt className="grand">Total (IVA incluido)</dt><dd className="grand" data-testid="total">{formatCents(t.totalCents)}</dd>
+          </dl>
+        </>
+      ) : (<>
       <ul className="lines" aria-label="Partidas">
         {s.partidas.map((p, i) => (
           <li key={i}>
@@ -48,9 +64,10 @@ export function PresupuestoView({ s }: { s: Snapshot }) {
         <dt>IVA{s.ivaPct ? ` (${formatPct(s.ivaPct)})` : ''}</dt><dd>{formatCents(t.ivaCents)}</dd>
         <dt className="grand">Total</dt><dd className="grand" data-testid="total">{formatCents(t.totalCents)}</dd>
       </dl>
+      </>)}
       {s.condiciones && (
         <section className="doc-sec" style={{ borderBottom: 'none', borderTop: '1px solid var(--line)' }}>
-          <h3>Condiciones</h3>
+          <h3>{s.pdf ? 'Observaciones' : 'Condiciones'}</h3>
           <p className="conds">{s.condiciones}</p>
         </section>
       )}

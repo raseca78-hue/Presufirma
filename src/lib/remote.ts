@@ -9,7 +9,8 @@
  * Los datos van después del «#», así que nunca llegan al servidor de la web.
  */
 import type { Point } from './signature';
-import type { Firmante, Snapshot } from './types';
+import { validServerUrl } from './cloud';
+import type { Firmante, Remoto, Snapshot } from './types';
 
 const VERSION = 1;
 
@@ -100,9 +101,15 @@ function validSnapshot(s: unknown): s is Snapshot {
     && !!e && ['nombreComercial', 'titular', 'nif', 'direccion', 'localidad', 'telefono', 'email'].every((k) => isStr(e[k]))
     && !!c && ['nombre', 'nif', 'telefono', 'email', 'direccion'].every((k) => isStr(c[k]))
     && !!ob && isStr(ob.titulo) && isStr(ob.direccion)
-    && Array.isArray(o.partidas) && o.partidas.length > 0
+    && Array.isArray(o.partidas) && (o.partidas.length > 0 || o.pdf !== undefined)
     && o.partidas.every((p: Record<string, unknown>) => p && isStr(p.concepto) && isInt(p.cantidadMilli) && isStr(p.unidad) && isInt(p.precioCents))
-    && typeof o.ivaPct === 'number' && isStr(o.condiciones);
+    && typeof o.ivaPct === 'number' && isStr(o.condiciones)
+    && (o.pdf === undefined || validPdf(o.pdf));
+}
+
+function validPdf(p: unknown): boolean {
+  const o = p as Record<string, unknown> | null;
+  return !!o && isStr(o.sha256) && /^[0-9a-f]{64}$/.test(o.sha256) && isStr(o.nombre) && isInt(o.paginas) && isInt(o.totalCents);
 }
 
 // ---------- enlaces ----------
@@ -113,6 +120,8 @@ export class RemoteError extends Error {}
 export interface SignLinkData {
   envioId: string;
   snapshot: Snapshot;
+  /** Dónde está el PDF cifrado y su clave (solo presupuestos en PDF). */
+  remoto?: Remoto;
 }
 
 /** Lo que vuelve a la empresa: firma o rechazo. */
@@ -125,8 +134,9 @@ export function appBaseUrl(): string {
   return location.origin + location.pathname;
 }
 
-export async function makeSignLink(envioId: string, snapshot: Snapshot, base = appBaseUrl()): Promise<string> {
-  return `${base}#/firmar?d=${await packJson({ v: VERSION, i: envioId, s: snapshot })}`;
+export async function makeSignLink(envioId: string, snapshot: Snapshot, remoto?: Remoto, base = appBaseUrl()): Promise<string> {
+  const f = remoto ? { f: { u: remoto.server, i: remoto.fileId, k: remoto.key } } : {};
+  return `${base}#/firmar?d=${await packJson({ v: VERSION, i: envioId, s: snapshot, ...f })}`;
 }
 
 export async function readSignLink(d: string): Promise<SignLinkData> {
@@ -138,7 +148,11 @@ export async function readSignLink(d: string): Promise<SignLinkData> {
   }
   if (!raw || raw.v !== VERSION || !isStr(raw.i) || !validSnapshot(raw.s))
     throw new RemoteError('El enlace no es válido. Pida a la empresa que se lo vuelva a enviar.');
-  return { envioId: raw.i, snapshot: raw.s };
+  if (!raw.s.pdf) return { envioId: raw.i, snapshot: raw.s };
+  const f = raw.f as Record<string, unknown> | undefined;
+  if (!f || !isStr(f.u) || !validServerUrl(f.u) || !isStr(f.i) || !/^[a-f0-9]{40}$/.test(f.i) || !isStr(f.k) || !/^[A-Za-z0-9_-]{43}$/.test(f.k))
+    throw new RemoteError('El enlace no es válido. Pida a la empresa que se lo vuelva a enviar.');
+  return { envioId: raw.i, snapshot: raw.s, remoto: { server: f.u, fileId: f.i, key: f.k } };
 }
 
 export async function makeReturnLink(r: ReturnLinkData, base = appBaseUrl()): Promise<string> {

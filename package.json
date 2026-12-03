@@ -1,7 +1,7 @@
 {
   "name": "presufirma",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,18 +9,21 @@
     "lint": "oxlint src",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "npm run build && playwright test",
+    "e2e": "VITE_PDF_SERVER=http://localhost:8787 npm run build && playwright test",
     "check": "npm run lint && npm test && npm run e2e"
   },
   "dependencies": {
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "jspdf": "^4.2.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
@@ -32,6 +35,7 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

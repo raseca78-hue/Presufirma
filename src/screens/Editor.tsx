@@ -2,26 +2,32 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../db/db';
-import { newDraft, newPartida, RepoError, savePresupuesto } from '../db/repo';
+import { addArchivo, newDraft, newPartida, RepoError, savePresupuesto } from '../db/repo';
 import { ErrorBox, TextArea, TextField } from '../components/Fields';
 import { Loading, NotFound, Screen } from '../components/Layout';
 import { IconDown, IconPlus, IconTrash, IconUp } from '../components/icons';
 import {
   centsToInput, computeTotals, formatCents, lineTotalCents, milliToInput, parseEurosToCents, parseIvaPct, parseQuantityToMilli,
 } from '../lib/money';
-import { validatePresupuesto, type Errors, type PresupuestoInput } from '../lib/presupuesto';
-import { UNIDADES, type Cliente, type Presupuesto } from '../lib/types';
+import { MAX_PDF_BYTES, validatePresupuesto, type Errors, type PresupuestoInput } from '../lib/presupuesto';
+import { inspectPdf, PdfError } from '../lib/pdfdoc';
+import { formatBytes } from '../lib/browser';
+import { UNIDADES, type Cliente, type PdfAdjunto, type Presupuesto } from '../lib/types';
 
 interface Row { id: string; concepto: string; cantidad: string; unidad: string; precio: string }
 interface Form {
+  modo: 'partidas' | 'pdf';
+  pdf?: PdfAdjunto;
+  totalPdf: string;
   numero: string; fecha: string; validez: string; iva: string; condiciones: string;
   cliente: Cliente; obra: { titulo: string; direccion: string }; partidas: Row[];
 }
 
 const toForm = (p: PresupuestoInput): Form => ({
+  modo: p.pdf ? 'pdf' : 'partidas', pdf: p.pdf, totalPdf: p.totalPdfCents !== undefined ? centsToInput(p.totalPdfCents) : '',
   numero: p.numero, fecha: p.fecha, validez: String(p.validezDias), iva: String(p.ivaPct).replace('.', ','), condiciones: p.condiciones,
   cliente: { ...p.cliente }, obra: { ...p.obra },
-  partidas: p.partidas.map((x) => ({ id: x.id, concepto: x.concepto, cantidad: milliToInput(x.cantidadMilli), unidad: x.unidad, precio: centsToInput(x.precioCents) })),
+  partidas: (p.partidas.length ? p.partidas : [newPartida()]).map((x) => ({ id: x.id, concepto: x.concepto, cantidad: milliToInput(x.cantidadMilli), unidad: x.unidad, precio: centsToInput(x.precioCents) })),
 });
 
 const emptyRow = (): Row => {
@@ -43,9 +49,20 @@ function readDraft(id?: string): Form | null {
 /** Convierte el formulario en datos y junta todos los errores por campo. */
 function parseForm(f: Form, otrosNumeros: string[]): { input: PresupuestoInput | null; errors: Errors } {
   const errors: Errors = {};
+  const validez = /^\d{1,3}$/.test(f.validez.trim()) ? Number(f.validez.trim()) : NaN;
+  if (f.modo === 'pdf') {
+    const tot = parseEurosToCents(f.totalPdf);
+    if (!tot.ok) errors.totalPdf = f.totalPdf.trim() ? tot.error : 'Indica el importe total del PDF (con IVA).';
+    if (!f.pdf) errors.pdf = 'Adjunta el PDF del presupuesto.';
+    const input: PresupuestoInput = {
+      numero: f.numero, fecha: f.fecha, validezDias: validez, cliente: f.cliente, obra: f.obra, partidas: [], ivaPct: 0,
+      condiciones: f.condiciones, pdf: f.pdf, totalPdfCents: tot.ok ? tot.value : undefined,
+    };
+    for (const [k, v] of Object.entries(validatePresupuesto(input, otrosNumeros))) errors[k] ??= v;
+    return { input: Object.keys(errors).length === 0 ? input : null, errors };
+  }
   const iva = parseIvaPct(f.iva);
   if (!iva.ok) errors.iva = iva.error;
-  const validez = /^\d{1,3}$/.test(f.validez.trim()) ? Number(f.validez.trim()) : NaN;
   const partidas = f.partidas.map((r) => {
     const q = parseQuantityToMilli(r.cantidad);
     const pr = parseEurosToCents(r.precio, { allowNegative: true });
@@ -123,6 +140,7 @@ function EditorForm({ id, initial, restored, estado, onReset }: { id?: string; i
 
   const update = (fn: (s: Form) => Form) => {
     touched.current = true;
+    setMsg(null);
     setF(fn);
   };
   const clearError = (...keys: string[]) => setErrors((e) => {
@@ -177,7 +195,37 @@ function EditorForm({ id, initial, restored, estado, onReset }: { id?: string; i
     });
   };
 
-  const totals = computeTotals(
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const defaultCondiciones = useRef(initial.condiciones);
+  const setModo = (modo: Form['modo']) => {
+    clearError('partidas');
+    update((s) => ({
+      ...s, modo,
+      // Las condiciones de ejemplo suelen estar ya en el PDF: se quitan al pasar a PDF y vuelven al pasar a partidas.
+      condiciones: modo === 'pdf' && s.condiciones === defaultCondiciones.current ? '' : modo === 'partidas' && !s.condiciones.trim() ? defaultCondiciones.current : s.condiciones,
+    }));
+  };
+  const attach = async (file: File | undefined) => {
+    if (!file) return;
+    setPdfBusy(true);
+    clearError('pdf');
+    try {
+      if (file.size > MAX_PDF_BYTES) throw new PdfError('El PDF pesa más de 15 MB. Reduce su tamaño y vuelve a intentarlo.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const { paginas } = await inspectPdf(bytes);
+      const pdf = await addArchivo(db, bytes, file.name, paginas);
+      update((s) => ({ ...s, pdf }));
+    } catch (e) {
+      setErrors((er) => ({ ...er, pdf: e instanceof PdfError || e instanceof RepoError ? e.message : 'No se ha podido adjuntar el PDF.' }));
+    } finally {
+      setPdfBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+  const totalPdfParsed = parseEurosToCents(f.totalPdf);
+
+  const totals = f.modo === 'pdf' ? { baseCents: 0, ivaCents: 0, totalCents: totalPdfParsed.ok ? totalPdfParsed.value : 0 } : computeTotals(
     f.partidas.map((r) => {
       const q = parseQuantityToMilli(r.cantidad);
       const p = parseEurosToCents(r.precio, { allowNegative: true });
@@ -238,39 +286,65 @@ function EditorForm({ id, initial, restored, estado, onReset }: { id?: string; i
           <TextField label="Dirección de la obra" value={f.obra.direccion} onChange={(v) => update((s) => ({ ...s, obra: { ...s.obra, direccion: v } }))} />
         </div>
 
-        <h2 className="section-title">Partidas</h2>
-        <datalist id="unidades">{UNIDADES.map((u) => <option key={u} value={u} />)}</datalist>
-        {f.partidas.map((r, i) => {
-          const q = parseQuantityToMilli(r.cantidad);
-          const p = parseEurosToCents(r.precio, { allowNegative: true });
-          return (
-            <div key={r.id} className="card partida" data-testid="partida">
-              <div className="partida-head">
-                <span className="n">Partida {i + 1}</span>
-                <div className="partida-tools">
-                  <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir partida ${i + 1}`}><IconUp /></button>
-                  <button type="button" onClick={() => move(i, 1)} disabled={i === f.partidas.length - 1} aria-label={`Bajar partida ${i + 1}`}><IconDown /></button>
-                  <button type="button" className="del" onClick={() => remove(i)} aria-label={`Quitar partida ${i + 1}`}><IconTrash /></button>
+        <h2 className="section-title">Presupuesto</h2>
+        <div className="seg-tabs" role="group" aria-label="Tipo de presupuesto">
+          <button type="button" aria-pressed={f.modo === 'partidas'} onClick={() => setModo('partidas')}>Escribir partidas</button>
+          <button type="button" aria-pressed={f.modo === 'pdf'} onClick={() => setModo('pdf')}>Adjuntar PDF</button>
+        </div>
+        {f.modo === 'pdf' ? (
+          <div className="card">
+            <p className="small muted">Adjunta el presupuesto que ya tienes hecho (PresupuestObra, Word, Excel…) exportado en PDF. El cliente lo verá entero y firmará su aceptación.</p>
+            {f.pdf ? (
+              <div className="doc-file" data-testid="pdf-adjunto">
+                <span className="ico">PDF</span>
+                <span className="meta"><strong>{f.pdf.nombre}</strong><span className="muted small">{f.pdf.paginas} {f.pdf.paginas === 1 ? 'página' : 'páginas'} · {formatBytes(f.pdf.bytes)}</span></span>
+              </div>
+            ) : null}
+            <button type="button" className={`btn ${f.pdf ? 'secondary' : 'primary'} block`} onClick={() => fileRef.current?.click()} disabled={pdfBusy}>
+              {pdfBusy ? 'Leyendo el PDF…' : f.pdf ? 'Cambiar PDF' : 'Elegir PDF'}
+            </button>
+            <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="visually-hidden" aria-label="Archivo PDF del presupuesto" onChange={(e) => attach(e.target.files?.[0])} />
+            {errors.pdf && <div className="alert error" role="alert">{errors.pdf}</div>}
+            <TextField label="Importe total del PDF, IVA incluido (€)" value={f.totalPdf} inputMode="decimal" placeholder="0,00" error={errors.totalPdf}
+              onChange={(v) => { clearError('totalPdf'); update((s) => ({ ...s, totalPdf: v })); }}
+              hint="Escríbelo igual que en el PDF: el cliente acepta este importe al firmar." />
+          </div>
+        ) : (
+          <>
+          <datalist id="unidades">{UNIDADES.map((u) => <option key={u} value={u} />)}</datalist>
+          {f.partidas.map((r, i) => {
+            const q = parseQuantityToMilli(r.cantidad);
+            const p = parseEurosToCents(r.precio, { allowNegative: true });
+            return (
+              <div key={r.id} className="card partida" data-testid="partida">
+                <div className="partida-head">
+                  <span className="n">Partida {i + 1}</span>
+                  <div className="partida-tools">
+                    <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir partida ${i + 1}`}><IconUp /></button>
+                    <button type="button" onClick={() => move(i, 1)} disabled={i === f.partidas.length - 1} aria-label={`Bajar partida ${i + 1}`}><IconDown /></button>
+                    <button type="button" className="del" onClick={() => remove(i)} aria-label={`Quitar partida ${i + 1}`}><IconTrash /></button>
+                  </div>
                 </div>
+                <div className="field">
+                  <label htmlFor={`c-${r.id}`}>Concepto</label>
+                  <textarea id={`c-${r.id}`} data-concepto rows={2} value={r.concepto} onChange={(e) => setRow(i, 'concepto')(e.target.value)}
+                    aria-invalid={errors[`${r.id}-concepto`] ? true : undefined} placeholder="Suministro y colocación de…" />
+                  {errors[`${r.id}-concepto`] && <span className="error">{errors[`${r.id}-concepto`]}</span>}
+                </div>
+                <div className="grid3">
+                  <TextField label="Cantidad" value={r.cantidad} onChange={setRow(i, 'cantidad')} inputMode="decimal" error={errors[`${r.id}-cantidad`]} />
+                  <TextField label="Unidad" value={r.unidad} onChange={setRow(i, 'unidad')} list="unidades" autoComplete="off" error={errors[`${r.id}-unidad`]} />
+                  <TextField label="Precio (€)" value={r.precio} onChange={setRow(i, 'precio')} inputMode="decimal" placeholder="0,00" error={errors[`${r.id}-precio`]} />
+                </div>
+                <div className="line-total">Importe: <strong>{q.ok && p.ok ? formatCents(lineTotalCents(q.value, p.value)) : '—'}</strong></div>
               </div>
-              <div className="field">
-                <label htmlFor={`c-${r.id}`}>Concepto</label>
-                <textarea id={`c-${r.id}`} data-concepto rows={2} value={r.concepto} onChange={(e) => setRow(i, 'concepto')(e.target.value)}
-                  aria-invalid={errors[`${r.id}-concepto`] ? true : undefined} placeholder="Suministro y colocación de…" />
-                {errors[`${r.id}-concepto`] && <span className="error">{errors[`${r.id}-concepto`]}</span>}
-              </div>
-              <div className="grid3">
-                <TextField label="Cantidad" value={r.cantidad} onChange={setRow(i, 'cantidad')} inputMode="decimal" error={errors[`${r.id}-cantidad`]} />
-                <TextField label="Unidad" value={r.unidad} onChange={setRow(i, 'unidad')} list="unidades" autoComplete="off" error={errors[`${r.id}-unidad`]} />
-                <TextField label="Precio (€)" value={r.precio} onChange={setRow(i, 'precio')} inputMode="decimal" placeholder="0,00" error={errors[`${r.id}-precio`]} />
-              </div>
-              <div className="line-total">Importe: <strong>{q.ok && p.ok ? formatCents(lineTotalCents(q.value, p.value)) : '—'}</strong></div>
-            </div>
-          );
-        })}
-        {errors.partidas && <div className="alert error" role="alert">{errors.partidas}</div>}
-        <button type="button" className="btn secondary block" onClick={add}><IconPlus />Añadir partida</button>
-        <p className="muted small">Para un descuento, añade una partida con precio negativo (por ejemplo −150).</p>
+            );
+          })}
+          {errors.partidas && <div className="alert error" role="alert">{errors.partidas}</div>}
+          <button type="button" className="btn secondary block" onClick={add}><IconPlus />Añadir partida</button>
+          <p className="muted small">Para un descuento, añade una partida con precio negativo (por ejemplo −150).</p>
+          </>
+        )}
 
         <h2 className="section-title">Datos del presupuesto</h2>
         <div className="card">
@@ -279,20 +353,20 @@ function EditorForm({ id, initial, restored, estado, onReset }: { id?: string; i
             <TextField label="Fecha" type="date" value={f.fecha} onChange={(v) => { clearError('fecha'); update((s) => ({ ...s, fecha: v })); }} error={errors.fecha} />
           </div>
           <div className="grid2">
-            <TextField label="IVA (%)" value={f.iva} onChange={(v) => { clearError('iva'); update((s) => ({ ...s, iva: v })); }} inputMode="decimal" error={errors.iva}
-              hint="21 general · 10 reforma de vivienda" />
+            {f.modo === 'partidas' && <TextField label="IVA (%)" value={f.iva} onChange={(v) => { clearError('iva'); update((s) => ({ ...s, iva: v })); }} inputMode="decimal" error={errors.iva}
+              hint="21 general · 10 reforma de vivienda" />}
             <TextField label="Validez (días)" value={f.validez} onChange={(v) => { clearError('validezDias'); update((s) => ({ ...s, validez: v })); }} inputMode="numeric" error={errors.validezDias} />
           </div>
-          <TextArea label="Condiciones" rows={6} value={f.condiciones} onChange={(v) => update((s) => ({ ...s, condiciones: v }))} />
+          <TextArea label={f.modo === 'pdf' ? 'Observaciones (opcional)' : 'Condiciones'} rows={f.modo === 'pdf' ? 3 : 6} value={f.condiciones} onChange={(v) => update((s) => ({ ...s, condiciones: v }))} />
           {errors.condiciones && <span className="error">{errors.condiciones}</span>}
         </div>
 
-        <div className="card">
+        {f.modo === 'partidas' && <div className="card">
           <dl className="totals" style={{ padding: 0 }}>
             <dt>Base imponible</dt><dd>{formatCents(totals.baseCents)}</dd>
             <dt>IVA</dt><dd>{formatCents(totals.ivaCents)}</dd>
           </dl>
-        </div>
+        </div>}
         <ErrorBox message={msg} />
         <div className="sticky-total">
           <div style={{ display: 'flex', flexDirection: 'column' }}>

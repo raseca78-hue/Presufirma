@@ -24,7 +24,10 @@ export function nextNumeroFrom(numeros: string[], year: number): string {
   return `${year}-${String(max + 1).padStart(3, '0')}`;
 }
 
-export type PresupuestoInput = Pick<Presupuesto, 'numero' | 'fecha' | 'validezDias' | 'cliente' | 'obra' | 'partidas' | 'ivaPct' | 'condiciones'>;
+export type PresupuestoInput = Pick<Presupuesto, 'numero' | 'fecha' | 'validezDias' | 'cliente' | 'obra' | 'partidas' | 'ivaPct' | 'condiciones' | 'pdf' | 'totalPdfCents'>;
+
+/** Tamaño máximo del PDF adjunto. */
+export const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
 export type Errors = Record<string, string>;
 
@@ -41,12 +44,20 @@ export function validatePresupuesto(p: PresupuestoInput, otrosNumeros: string[] 
   if (p.cliente.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.cliente.email.trim())) e.clienteEmail = 'Email no válido.';
   if (p.cliente.telefono.trim() && !/^\+?[\d\s()-]{9,20}$/.test(p.cliente.telefono.trim())) e.clienteTelefono = 'Teléfono no válido.';
   if (!p.obra.titulo.trim()) e.obraTitulo = 'Describe brevemente la obra (p. ej. «Reforma de baño»).';
-  if (p.partidas.length === 0) e.partidas = 'Añade al menos una partida.';
-  p.partidas.forEach((pt, i) => {
-    if (!pt.concepto.trim()) e[`partida-${i}`] = 'Escribe el concepto de la partida.';
-  });
+  if (p.pdf) {
+    if (p.partidas.length > 0) e.partidas = 'Un presupuesto en PDF no lleva partidas.';
+    if (!p.pdf.sha256 || p.pdf.bytes <= 0) e.pdf = 'Adjunta el PDF del presupuesto.';
+    else if (p.pdf.bytes > MAX_PDF_BYTES) e.pdf = 'El PDF pesa más de 15 MB.';
+    if (p.totalPdfCents === undefined || !Number.isSafeInteger(p.totalPdfCents) || p.totalPdfCents <= 0) e.totalPdf = 'Indica el importe total del PDF (con IVA).';
+    else if (p.totalPdfCents > 1_000_000_000_000_00) e.totalPdf = 'El total es demasiado grande.';
+  } else {
+    if (p.partidas.length === 0) e.partidas = 'Añade al menos una partida.';
+    p.partidas.forEach((pt, i) => {
+      if (!pt.concepto.trim()) e[`partida-${i}`] = 'Escribe el concepto de la partida.';
+    });
+  }
   if (p.partidas.length > 200) e.partidas = 'Máximo 200 partidas por presupuesto.';
-  if (p.partidas.length > 0) {
+  if (!p.pdf && p.partidas.length > 0) {
     const t = computeTotals(p.partidas, p.ivaPct);
     if (t.baseCents < 0) e.partidas = 'El total no puede ser negativo.';
     else if (t.totalCents > 1_000_000_000_000_00) e.partidas = 'El total es demasiado grande.';
@@ -77,8 +88,9 @@ export function buildSnapshot(p: PresupuestoInput, empresa: Empresa): Snapshot {
     cliente: { nombre: t(p.cliente.nombre), nif: t(p.cliente.nif).toUpperCase(), telefono: t(p.cliente.telefono), email: t(p.cliente.email), direccion: t(p.cliente.direccion) },
     obra: { titulo: t(p.obra.titulo), direccion: t(p.obra.direccion) },
     partidas: p.partidas.map((x) => ({ concepto: t(x.concepto), cantidadMilli: x.cantidadMilli, unidad: t(x.unidad), precioCents: x.precioCents })),
-    ivaPct: p.ivaPct,
+    ivaPct: p.pdf ? 0 : p.ivaPct,
     condiciones: p.condiciones.trim(),
+    ...(p.pdf ? { pdf: { sha256: p.pdf.sha256, nombre: p.pdf.nombre.trim(), paginas: p.pdf.paginas, totalCents: p.totalPdfCents ?? 0 } } : {}),
   };
 }
 
@@ -97,5 +109,8 @@ export function cleanFirmante(f: Firmante): Firmante {
 
 /** Texto de aceptación que firma el cliente (también aparece en el PDF). */
 export function textoAceptacion(s: Snapshot, totalFormateado: string): string {
+  if (s.pdf) {
+    return `Acepto el presupuesto nº ${s.numero} de ${s.empresa.nombreComercial} para «${s.obra.titulo}», contenido en el documento «${s.pdf.nombre}» (${s.pdf.paginas} ${s.pdf.paginas === 1 ? 'página' : 'páginas'}), por un total de ${totalFormateado} IVA incluido, con las condiciones que en él se indican.`;
+  }
   return `Acepto el presupuesto nº ${s.numero} de ${s.empresa.nombreComercial} para «${s.obra.titulo}», por un total de ${totalFormateado}, con las condiciones indicadas.`;
 }

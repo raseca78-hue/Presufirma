@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const SHOTS = 'capturas';
 mkdirSync(SHOTS, { recursive: true });
@@ -13,6 +13,8 @@ const mobile = {
 const consoleErrors: string[] = [];
 function watch(p: Page, who: string) {
   p.on('console', (m) => {
+    // El 404 del PDF anulado es lo esperado en su prueba (el navegador siempre lo anota en la consola).
+    if (/status of 404/.test(m.text())) return;
     if (m.type() === 'error' || m.type() === 'warning') consoleErrors.push(`${who} ${m.type()}: ${m.text()}`);
   });
   p.on('pageerror', (e) => consoleErrors.push(`${who} pageerror: ${e.message}`));
@@ -372,4 +374,87 @@ test('el error de una partida la sigue al reordenarla y la barra de total no tap
   const nav = (await page.getByRole('navigation').boundingBox())!;
   expect(bar.y + bar.height).toBeLessThanOrEqual(nav.y);
   await page.screenshot({ path: `${SHOTS}/18-editor-pantalla.png` });
+});
+
+test('presupuesto en PDF: adjuntar, enviar cifrado, el cliente lo ve entero y firma', async ({ browser }) => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const src = await PDFDocument.create();
+  const font = await src.embedFont(StandardFonts.HelveticaBold);
+  for (const t of ['PRESUPUESTO 77 - Reforma de cocina', 'Pagina 2 - Total 12.500,00 EUR']) src.addPage([595, 842]).drawText(t, { x: 60, y: 760, size: 22, font });
+  const pdfBytes = Buffer.from(await src.save());
+
+  await page.goto('/#/nuevo');
+  if (await page.getByRole('button', { name: 'Descartar cambios' }).count()) await page.getByRole('button', { name: 'Descartar cambios' }).click();
+  await page.getByLabel('Nombre o empresa').fill('Carmen Vidal');
+  await page.getByLabel('Teléfono').fill('633444555');
+  await page.getByLabel('Descripción breve').fill('Reforma de cocina');
+  await page.getByRole('button', { name: 'Adjuntar PDF' }).click();
+  // Un archivo que no es PDF se rechaza.
+  await page.getByLabel('Archivo PDF del presupuesto').setInputFiles({ name: 'foto.pdf', mimeType: 'application/pdf', buffer: Buffer.from('no soy un pdf') });
+  await expect(page.getByText('El archivo no es un PDF.')).toBeVisible();
+  await page.getByLabel('Archivo PDF del presupuesto').setInputFiles({ name: 'Presupuesto cocina.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+  await expect(page.getByTestId('pdf-adjunto')).toContainText('2 páginas');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText('Indica el importe total del PDF (con IVA).')).toBeVisible();
+  await page.getByLabel(/Importe total del PDF/).fill('12.500');
+  await expect(page.getByTestId('editor-total')).toHaveText('12.500,00 €');
+  await shot(page, '19-editor-pdf');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByTestId('total')).toHaveText('12.500,00 €');
+  await page.getByRole('button', { name: /Ver el PDF \(2 páginas\)/ }).click();
+  await expect(page.getByTestId('pdf-page')).toHaveCount(2);
+  await shot(page, '20-detalle-pdf');
+
+  await page.getByRole('link', { name: /Enviar para firmar/ }).click();
+  await page.getByRole('button', { name: 'Preparar envío' }).click();
+  const out = await linkFromWhatsApp(page, /Abrir WhatsApp/);
+  expect(out.link.length).toBeLessThan(3000);
+
+  const client = await newClientPage(browser);
+  await client.page.goto(out.link);
+  await expect(client.page.getByTestId('pdf-page')).toHaveCount(2);
+  await expect(client.page.getByTestId('total')).toHaveText('12.500,00 €');
+  await expect(client.page.getByText(/contenido en el documento «Presupuesto cocina.pdf» \(2 páginas\)/)).toBeVisible();
+  await shot(client.page, '21-cliente-ve-pdf');
+  await sign(client.page);
+  await client.page.getByRole('checkbox').check();
+  await client.page.getByRole('button', { name: 'Firmar y aceptar' }).click();
+  const [copy] = await Promise.all([client.page.waitForEvent('download'), client.page.getByRole('button', { name: 'Descargar mi copia en PDF' }).click()]);
+  await copy.saveAs(`${SHOTS}/pdf-copia-cliente.pdf`);
+  const back = await linkFromWhatsApp(client.page, /Enviar firma por WhatsApp/);
+  await client.ctx.close();
+
+  await page.goto(back.link);
+  await expect(page.getByText('¡Presupuesto aceptado!')).toBeVisible();
+  await expect(page.getByText('Comprobado: nada ha cambiado desde la firma.')).toBeVisible();
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF firmado' }).click()]);
+  const path = `${SHOTS}/pdf-firmado.pdf`;
+  await dl.saveAs(path);
+  const signed = await PDFDocument.load(readFileSync(path));
+  expect(signed.getPageCount()).toBe(3); // 2 originales + hoja de firma
+  pdfShot(path, `${SHOTS}/22-pdf-adjunto-firmado`);
+  const clientCopy = await PDFDocument.load(readFileSync(`${SHOTS}/pdf-copia-cliente.pdf`));
+  expect(clientCopy.getPageCount()).toBe(3);
+});
+
+test('un enlace de PDF cuyo archivo ya no está en el servidor avisa al cliente', async ({ browser }) => {
+  await page.goto('/#/presupuestos');
+  await page.getByTestId('pres-item').filter({ hasText: 'Carmen Vidal' }).click();
+  await page.getByRole('button', { name: 'Duplicar' }).click();
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await page.getByRole('link', { name: /Enviar para firmar/ }).click();
+  await page.getByRole('button', { name: 'Preparar envío' }).click();
+  const out = await linkFromWhatsApp(page, /Abrir WhatsApp/);
+  await page.getByRole('link', { name: 'Volver al presupuesto' }).click();
+  await page.getByRole('button', { name: 'Anular envío' }).click();
+  await expect(page.getByText('Borrador', { exact: true })).toBeVisible();
+  const client = await newClientPage(browser);
+  // La app borra el PDF del servidor al anular (sin esperar): se reintenta hasta verlo borrado.
+  await expect(async () => {
+    await client.page.goto('about:blank');
+    await client.page.goto(out.link);
+    await expect(client.page.getByText('El PDF ya no está en el servidor')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(client.page.getByRole('button', { name: 'Firmar y aceptar' })).toHaveCount(0);
+  await client.ctx.close();
 });

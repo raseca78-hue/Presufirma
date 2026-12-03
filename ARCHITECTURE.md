@@ -23,6 +23,13 @@ Estados: `borrador → enviado → firmado | rechazado`. Editar un enviado o rec
 3. La empresa abre el enlace: busca el envío por id, recalcula la huella con su copia y solo guarda si coincide.
 4. `firma.huella` = SHA-256 de todo el registro (`lib/hash.ts`); se comprueba al abrir el presupuesto.
 
+## Presupuestos en PDF (v1.1, esquema v2)
+- Tabla `archivos` (id, blob, createdAt). El presupuesto guarda `pdf` (fileId, sha256, nombre, bytes, páginas) y `totalPdfCents`; sin partidas.
+- El snapshot lleva `pdf: { sha256, nombre, paginas, totalCents }`, que entra en la huella.
+- Envío: el PDF se cifra en el móvil (AES-GCM 256) y se sube al Worker (`worker/`, Cloudflare Workers + KV). El enlace lleva `{ servidor, id, clave }`. El cliente lo descarga, lo descifra y comprueba el SHA-256 antes de dejar firmar.
+- El Worker solo acepta subidas de la clave del primer móvil que lo usa (guarda su SHA-256). Los PDF caducan a los 120 días y la app los borra al anular o cambiar el envío.
+- Visor: pdf.js (build legacy, para iPhone antiguos). PDF firmado: pdf-lib une las páginas originales y la hoja de aceptación de jsPDF.
+
 ## Carpetas
 ```
 src/lib/        lógica pura: dinero, fechas, reglas del presupuesto, huellas, enlaces, PDF
@@ -30,5 +37,6 @@ src/db/         Dexie: esquema, operaciones, copia de seguridad
 src/components/ vista del presupuesto, formulario de firma, lienzo, campos
 src/screens/    Inicio, Lista, Editor, Detalle, Enviar, Firmar en persona, Firma del cliente, Recibir, Ajustes
 tests/unit      Vitest (lógica y base de datos)
-tests/e2e       Playwright (390×844)
+tests/e2e       Playwright (390×844), con el Worker en local (wrangler dev)
+worker/         servidor de PDF cifrados (Cloudflare Worker)
 ```

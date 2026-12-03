@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { formatDateTime, formatDayShort, validUntil } from './dates';
 import { formatHash } from './hash';
-import { computeTotals, formatCents, formatPct, formatQty, lineTotalCents } from './money';
+import { computeTotals, formatCents, formatPct, formatQty, lineTotalCents, snapshotTotals } from './money';
 import { textoAceptacion } from './presupuesto';
 import type { Firma, Snapshot } from './types';
 
@@ -61,7 +61,7 @@ export function buildPdf(s: Snapshot, firma?: Firma, extra: { huellaTexto?: stri
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(18);
   pdf.setTextColor(...ACCENT);
-  text('PRESUPUESTO', PAGE_W - M, M + 5, { align: 'right' });
+  text(s.pdf ? 'ACEPTACIÓN' : 'PRESUPUESTO', PAGE_W - M, M + 5, { align: 'right' });
   pdf.setFontSize(9.5);
   pdf.setTextColor(30);
   text(`Nº ${s.numero}`, PAGE_W - M, M + 11, { align: 'right' });
@@ -101,92 +101,139 @@ export function buildPdf(s: Snapshot, firma?: Firma, extra: { huellaTexto?: stri
   const yB = block(M + W / 2 + 4, 'Obra', [s.obra.titulo, ...(s.obra.direccion ? [s.obra.direccion] : [])]);
   y = Math.max(yA, yB) + 5;
 
-  // ---------- partidas ----------
-  const cols = { n: M, concepto: M + 8, cant: M + 116, ud: M + 118.5, precio: M + 153, importe: PAGE_W - M };
-  const conceptW = 90;
-  const head = () => {
-    pdf.setFillColor(243, 238, 233);
-    pdf.rect(M, y - 4.5, W, 7, 'F');
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.5);
-    pdf.setTextColor(60);
-    text('Nº', cols.n + 1, y);
-    text('Concepto', cols.concepto, y);
-    text('Cant.', cols.cant, y, { align: 'right' });
-    text('Ud.', cols.ud, y);
-    text('Precio', cols.precio, y, { align: 'right' });
-    text('Importe', cols.importe - 1, y, { align: 'right' });
-    y += 6;
-  };
-  head();
-  pdf.setFontSize(9.3);
-  s.partidas.forEach((p, i) => {
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9.3);
-    const lines: string[] = pdf.splitTextToSize(pdfSafe(p.concepto), conceptW);
-    const h = lines.length * 4.4 + 2.2;
-    if (ensure(Math.min(h, 40))) head();
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9.3);
-    pdf.setTextColor(25);
-    text(String(i + 1), cols.n + 1, y);
-    text(formatQty(p.cantidadMilli), cols.cant, y, { align: 'right' });
-    text(p.unidad, cols.ud, y);
-    text(formatCents(p.precioCents), cols.precio, y, { align: 'right' });
-    pdf.setFont('helvetica', 'bold');
-    text(formatCents(lineTotalCents(p.cantidadMilli, p.precioCents)), cols.importe - 1, y, { align: 'right' });
-    pdf.setFont('helvetica', 'normal');
-    lines.forEach((l, j) => {
-      if (j > 0 && ensure(4.4)) head();
-      text(l, cols.concepto, y);
-      y += 4.4;
-    });
-    y += 1.2;
-    pdf.setDrawColor(225);
-    pdf.line(M, y - 2.6, PAGE_W - M, y - 2.6);
-    y += 1;
-  });
-
-  // ---------- totales ----------
-  const t = computeTotals(s.partidas, s.ivaPct);
-  ensure(26);
-  y += 2;
-  const tx = PAGE_W - M - 70;
-  const row = (label: string, value: string, bold = false) => {
-    pdf.setFont('helvetica', bold ? 'bold' : 'normal');
-    pdf.setFontSize(bold ? 12 : 9.8);
-    pdf.setTextColor(bold ? 15 : 50);
-    text(label, tx, y);
-    text(value, PAGE_W - M - 1, y, { align: 'right' });
-    y += bold ? 7 : 5.2;
-  };
-  row('Base imponible', formatCents(t.baseCents));
-  row(s.ivaPct === 0 ? 'IVA' : `IVA (${formatPct(s.ivaPct)})`, formatCents(t.ivaCents));
-  pdf.setDrawColor(...ACCENT);
-  pdf.line(tx, y - 2.8, PAGE_W - M, y - 2.8);
-  y += 2;
-  row('TOTAL', formatCents(t.totalCents), true);
-  y += 3;
-
-  // ---------- condiciones ----------
-  if (s.condiciones) {
-    ensure(14);
+  if (s.pdf) {
+    // Presupuesto en PDF adjunto: esta hoja identifica el documento aceptado (va detrás de sus páginas).
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(...ACCENT);
-    text('CONDICIONES', M, y);
+    text('DOCUMENTO DEL PRESUPUESTO', M, y);
     y += 5;
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.setTextColor(45);
-    for (const para of s.condiciones.split('\n')) {
-      for (const l of pdf.splitTextToSize(para || ' ', W) as string[]) {
-        ensure(4.3);
-        text(l, M, y);
-        y += 4.3;
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(30);
+    for (const l of [
+      `Archivo: ${s.pdf.nombre}`,
+      `Páginas: ${s.pdf.paginas} (las anteriores a esta hoja)`,
+      `Huella SHA-256 del documento: ${formatHash(s.pdf.sha256)}`,
+    ]) {
+      for (const sl of pdf.splitTextToSize(pdfSafe(l), W) as string[]) {
+        text(sl, M, y);
+        y += 4.6;
       }
     }
-    y += 4;
+    y += 3;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(12);
+    text('TOTAL (IVA incluido)', PAGE_W - M - 70, y);
+    text(formatCents(s.pdf.totalCents), PAGE_W - M - 1, y, { align: 'right' });
+    y += 9;
+    if (s.condiciones) {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(...ACCENT);
+      text('OBSERVACIONES', M, y);
+      y += 5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(45);
+      for (const para of s.condiciones.split('\n')) {
+        for (const l of pdf.splitTextToSize(pdfSafe(para) || ' ', W) as string[]) {
+          ensure(4.3);
+          text(l, M, y);
+          y += 4.3;
+        }
+      }
+      y += 4;
+    }
+  } else {
+    // ---------- partidas ----------
+    const cols = { n: M, concepto: M + 8, cant: M + 116, ud: M + 118.5, precio: M + 153, importe: PAGE_W - M };
+    const conceptW = 90;
+    const head = () => {
+      pdf.setFillColor(243, 238, 233);
+      pdf.rect(M, y - 4.5, W, 7, 'F');
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(60);
+      text('Nº', cols.n + 1, y);
+      text('Concepto', cols.concepto, y);
+      text('Cant.', cols.cant, y, { align: 'right' });
+      text('Ud.', cols.ud, y);
+      text('Precio', cols.precio, y, { align: 'right' });
+      text('Importe', cols.importe - 1, y, { align: 'right' });
+      y += 6;
+    };
+    head();
+    pdf.setFontSize(9.3);
+    s.partidas.forEach((p, i) => {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9.3);
+      const lines: string[] = pdf.splitTextToSize(pdfSafe(p.concepto), conceptW);
+      const h = lines.length * 4.4 + 2.2;
+      if (ensure(Math.min(h, 40))) head();
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9.3);
+      pdf.setTextColor(25);
+      text(String(i + 1), cols.n + 1, y);
+      text(formatQty(p.cantidadMilli), cols.cant, y, { align: 'right' });
+      text(p.unidad, cols.ud, y);
+      text(formatCents(p.precioCents), cols.precio, y, { align: 'right' });
+      pdf.setFont('helvetica', 'bold');
+      text(formatCents(lineTotalCents(p.cantidadMilli, p.precioCents)), cols.importe - 1, y, { align: 'right' });
+      pdf.setFont('helvetica', 'normal');
+      lines.forEach((l, j) => {
+        if (j > 0 && ensure(4.4)) head();
+        text(l, cols.concepto, y);
+        y += 4.4;
+      });
+      y += 1.2;
+      pdf.setDrawColor(225);
+      pdf.line(M, y - 2.6, PAGE_W - M, y - 2.6);
+      y += 1;
+    });
+
+    // ---------- totales ----------
+    const t = computeTotals(s.partidas, s.ivaPct);
+      ensure(26);
+    y += 2;
+    const tx = PAGE_W - M - 70;
+    const row = (label: string, value: string, bold = false) => {
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+      pdf.setFontSize(bold ? 12 : 9.8);
+      pdf.setTextColor(bold ? 15 : 50);
+      text(label, tx, y);
+      text(value, PAGE_W - M - 1, y, { align: 'right' });
+      y += bold ? 7 : 5.2;
+    };
+    row('Base imponible', formatCents(t.baseCents));
+    row(s.ivaPct === 0 ? 'IVA' : `IVA (${formatPct(s.ivaPct)})`, formatCents(t.ivaCents));
+    pdf.setDrawColor(...ACCENT);
+    pdf.line(tx, y - 2.8, PAGE_W - M, y - 2.8);
+    y += 2;
+    row('TOTAL', formatCents(t.totalCents), true);
+    y += 3;
+
+    // ---------- condiciones ----------
+    if (s.condiciones) {
+      ensure(14);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(...ACCENT);
+      text('CONDICIONES', M, y);
+      y += 5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(45);
+      for (const para of s.condiciones.split('\n')) {
+        for (const l of pdf.splitTextToSize(para || ' ', W) as string[]) {
+          ensure(4.3);
+          text(l, M, y);
+          y += 4.3;
+        }
+      }
+      y += 4;
+    }
+
   }
 
   // ---------- firmas ----------
@@ -198,9 +245,9 @@ export function buildPdf(s: Snapshot, firma?: Firma, extra: { huellaTexto?: stri
   const hCli = firma ? imgH(firma.firmaPng) : 0;
   const hEmp = firma?.firmaEmpresaPng ? imgH(firma.firmaEmpresaPng) : 0;
   const boxH = Math.max(hCli, hEmp, 24);
-  const aceptacion = textoAceptacion(s, formatCents(t.totalCents));
+  const aceptacion = textoAceptacion(s, formatCents(snapshotTotals(s).totalCents));
   pdf.setFontSize(9);
-  const acLines: string[] = pdf.splitTextToSize(aceptacion, W);
+  const acLines: string[] = pdf.splitTextToSize(pdfSafe(aceptacion), W);
   ensure(boxH + 30 + acLines.length * 4.3);
   pdf.setFont('helvetica', 'bold');
   pdf.setTextColor(25);
@@ -276,7 +323,7 @@ export function buildPdf(s: Snapshot, firma?: Firma, extra: { huellaTexto?: stri
     pdf.setFontSize(7.8);
     pdf.setTextColor(120);
     text(`Presupuesto ${s.numero} · ${e.nombreComercial}`, M, FOOTER_Y);
-    text(`Página ${i} de ${pages}`, PAGE_W - M, FOOTER_Y, { align: 'right' });
+    text(s.pdf ? `Hoja de firma${pages > 1 ? ` ${i}/${pages}` : ''}` : `Página ${i} de ${pages}`, PAGE_W - M, FOOTER_Y, { align: 'right' });
   }
   return pdf;
 }

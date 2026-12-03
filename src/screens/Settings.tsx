@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState, type FormEvent } from 'react';
 import { db } from '../db/db';
-import { eraseAll, getSettings, saveSettings } from '../db/repo';
+import { ensureClave, eraseAll, getSettings, saveSettings } from '../db/repo';
+import { CloudError, PDF_SERVER, serverStatus } from '../lib/cloud';
 import { BackupError, exportAll, importAll, parseBackup } from '../db/backup';
 import { TextArea, TextField } from '../components/Fields';
 import { Loading, Screen } from '../components/Layout';
@@ -155,6 +156,8 @@ function Inner({ initial, msg, setMsg }: { initial: S; msg: Msg | null; setMsg: 
         )}
       </div>
 
+      {PDF_SERVER && <ServerCard clave={initial.claveServidor} />}
+
       <h2 className="section-title">Tus datos</h2>
       <div className="card">
         <p className="small muted">Todo se guarda solo en este móvil, sin servidores. Haz una copia de seguridad de vez en cuando.</p>
@@ -165,5 +168,54 @@ function Inner({ initial, msg, setMsg }: { initial: S; msg: Msg | null; setMsg: 
       </div>
       <p className="muted small" style={{ textAlign: 'center' }}>PresuFirma {__APP_VERSION__}</p>
     </Screen>
+  );
+}
+
+/** Estado del servidor de PDF y clave de este móvil (para usar la app en otro móvil). */
+function ServerCard({ clave }: { clave?: string }) {
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const check = async () => {
+    setBusy(true);
+    try {
+      const k = await ensureClave(db);
+      const st = await serverStatus(PDF_SERVER, k);
+      setStatus(!st.reclamado ? 'Conectado. Quedará vinculado a este móvil al enviar el primer PDF.' : st.tuyo ? 'Conectado y vinculado a este móvil.' : 'El servidor está vinculado a otro móvil: copia aquí la clave de ese móvil.');
+    } catch (e) {
+      setStatus(e instanceof CloudError ? e.message : 'No se ha podido comprobar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(value.trim())) return setStatus('La clave no es válida (43 caracteres).');
+    await saveSettings(db, { ...(await getSettings(db)), claveServidor: value.trim() });
+    setEditing(false);
+  };
+  return (
+    <>
+      <h2 className="section-title">Envío de PDF a distancia</h2>
+      <div className="card">
+        <p className="small muted">Los PDF se suben cifrados a tu servidor de Cloudflare y solo los puede abrir quien tenga el enlace.</p>
+        <button type="button" className="btn secondary block" onClick={check} disabled={busy}>{busy ? 'Comprobando…' : 'Comprobar conexión'}</button>
+        {status && <p className="small" role="status">{status}</p>}
+        {clave && !editing && (
+          <p className="small muted" style={{ overflowWrap: 'anywhere' }}>
+            Clave de este móvil: <code>{clave.slice(0, 6)}…{clave.slice(-4)}</code>{' '}
+            <button type="button" className="link-btn" onClick={() => navigator.clipboard?.writeText(clave).then(() => setStatus('Clave copiada.'), () => setStatus('No se ha podido copiar.'))}>Copiar</button>
+          </p>
+        )}
+        {editing ? (
+          <>
+            <TextField label="Clave del otro móvil" value={value} onChange={setValue} autoComplete="off" />
+            <button type="button" className="btn secondary block" onClick={save}>Guardar clave</button>
+          </>
+        ) : (
+          <button type="button" className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={() => setEditing(true)}>Usar la clave de otro móvil</button>
+        )}
+      </div>
+    </>
   );
 }

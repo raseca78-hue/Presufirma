@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.1.0 — 03/12/2026
+- **Presupuestos en PDF**: además de escribir partidas, puedes adjuntar un presupuesto ya hecho (PresupuestObra, Word, Excel…) en PDF e indicar su total.
+- El cliente ve el PDF entero en su móvil y firma su aceptación, a distancia o en persona.
+- El PDF se sube **cifrado** a tu servidor de Cloudflare (carpeta `worker/`); la clave solo va en el enlace del cliente. Se borra del servidor al anular o cambiar el envío y caduca a los 120 días.
+- La firma queda ligada a la huella SHA-256 del PDF exacto. El PDF firmado son las páginas originales (con un pie que remite a la firma) más una hoja de aceptación con las firmas y el registro.
+- Ajustes: comprobar la conexión con el servidor y usar la misma clave en otro móvil.
+- Base de datos v2 con migración automática; las copias de seguridad incluyen los PDF.
+
 ## 1.0.0 — 03/12/2026
 Primera versión.
 - Presupuestos con partidas, descuentos, IVA, validez y condiciones. Numeración automática por año.

@@ -19,6 +19,34 @@ export interface Settings extends Empresa {
   condiciones: string;
   /** Firma de la empresa guardada una vez; se añade a los presupuestos firmados. */
   firmaEmpresaPng?: string;
+  /** Clave de este móvil para subir PDF cifrados al servidor (se crea sola la primera vez). */
+  claveServidor?: string;
+}
+
+/** PDF propio adjuntado como presupuesto (en lugar de escribir partidas). */
+export interface PdfAdjunto {
+  /** Id del archivo en la tabla `archivos`. */
+  fileId: string;
+  /** SHA-256 de los bytes exactos del PDF. */
+  sha256: string;
+  nombre: string;
+  bytes: number;
+  paginas: number;
+}
+
+/** Lo que firma el cliente de un PDF adjunto: su huella, no el archivo. */
+export interface SnapshotPdf {
+  sha256: string;
+  nombre: string;
+  paginas: number;
+  /** Importe total con IVA que figura en el PDF (lo indica la empresa). */
+  totalCents: number;
+}
+
+export interface Archivo {
+  id: string;
+  blob: Blob;
+  createdAt: string;
 }
 
 export interface Cliente {
@@ -61,6 +89,8 @@ export interface Snapshot {
   partidas: Omit<Partida, 'id'>[];
   ivaPct: number;
   condiciones: string;
+  /** Presupuesto en PDF adjunto: entonces no hay partidas. */
+  pdf?: SnapshotPdf;
 }
 
 export interface Firmante {
@@ -74,6 +104,15 @@ export interface Envio {
   at: string;
   telefono: string;
   snapshot: Snapshot;
+  /** PDF subido cifrado al servidor (solo presupuestos en PDF). */
+  remoto?: Remoto;
+}
+
+export interface Remoto {
+  server: string;
+  fileId: string;
+  /** Clave AES-GCM en base64url. Solo existe aquí y en el enlace del cliente. */
+  key: string;
 }
 
 export interface Firma {
@@ -111,6 +150,10 @@ export interface Presupuesto {
   partidas: Partida[];
   ivaPct: number;
   condiciones: string;
+  /** Presupuesto en PDF adjunto (en lugar de partidas). */
+  pdf?: PdfAdjunto;
+  /** Total con IVA de un presupuesto en PDF. */
+  totalPdfCents?: number;
   estado: Estado;
   envio?: Envio;
   firma?: Firma;
