@@ -8,6 +8,7 @@ import Editor from './screens/Editor';
 import Detail from './screens/Detail';
 import SignHere from './screens/SignHere';
 import Send from './screens/Send';
+import QuickPdf from './screens/QuickPdf';
 import RemoteSign from './screens/RemoteSign';
 import Receive from './screens/Receive';
 import Settings from './screens/Settings';
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/presupuestos" element={<List />} />
           <Route path="/nuevo" element={<Editor />} />
+          <Route path="/enviar-pdf" element={<QuickPdf />} />
           <Route path="/p/:id" element={<Detail />} />
           <Route path="/p/:id/editar" element={<Editor />} />
           <Route path="/p/:id/firmar" element={<SignHere />} />

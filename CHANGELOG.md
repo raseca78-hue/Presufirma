@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.2.0 — 04/12/2026
+- **Enviar PDF para firmar** en Inicio: eliges el PDF y en una sola pantalla pones cliente y WhatsApp; con un botón se sube cifrado y se abre WhatsApp con el enlace. También «Firmar aquí, en persona».
+- El **total se lee solo del PDF** (la línea «Total» con el importe mayor). Se puede corregir antes de enviar.
+- Número, fecha y validez se ponen solos y el nombre de la obra sale del nombre del archivo. Todo se puede cambiar después desde el presupuesto.
+- El presupuesto con partidas sigue en «Nuevo presupuesto con partidas».
+
 ## 1.1.0 — 03/12/2026
 - **Presupuestos en PDF**: además de escribir partidas, puedes adjuntar un presupuesto ya hecho (PresupuestObra, Word, Excel…) en PDF e indicar su total.
 - El cliente ve el PDF entero en su móvil y firma su aceptación, a distancia o en persona.

@@ -5,22 +5,11 @@ import { db } from '../db/db';
 import { createEnvio, getSettings, RepoError } from '../db/repo';
 import { ErrorBox, TextField } from '../components/Fields';
 import { Loading, NotFound, Screen } from '../components/Layout';
-import { formatCents, snapshotTotals } from '../lib/money';
+import { mensajeEnvio } from '../lib/mensaje';
 import { empresaReady } from '../lib/presupuesto';
 import { makeSignLink, waUrl } from '../lib/remote';
 import { CloudError, PDF_SERVER, uploadPdf } from '../lib/cloud';
 import { checkPhone } from '../lib/validation';
-import type { Snapshot } from '../lib/types';
-
-function message(s: Snapshot, link: string): string {
-  const nombre = s.cliente.nombre.trim().split(/\s+/)[0];
-  const total = formatCents(snapshotTotals(s).totalCents);
-  return (
-    `Hola ${nombre}, te envío el presupuesto nº ${s.numero} de «${s.obra.titulo}» (total ${total}). ` +
-    `Puedes verlo y firmarlo desde el móvil en este enlace:\n\n${link}\n\n` +
-    `Cuando firmes, pulsa «Enviar firma» para que me llegue.\n\n${s.empresa.nombreComercial}`
-  );
-}
 
 export default function Send() {
   const { id = '' } = useParams();
@@ -65,7 +54,7 @@ export default function Send() {
     try {
       const envio = await createEnvio(db, id, phone, PDF_SERVER ? (bytes, clave) => uploadPdf(PDF_SERVER, clave, bytes) : undefined);
       const link = await makeSignLink(envio.id, envio.snapshot, envio.remoto);
-      setReady({ text: message(envio.snapshot, link), tel: envio.telefono });
+      setReady({ text: mensajeEnvio(envio.snapshot, link), tel: envio.telefono });
     } catch (err) {
       setError(err instanceof RepoError || err instanceof CloudError ? err.message : 'No se ha podido preparar el enlace.');
     } finally {

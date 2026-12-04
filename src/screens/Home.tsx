@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../db/db';
 import { getSettings } from '../db/repo';
 import { ErrorBox } from '../components/Fields';
 import { Loading } from '../components/Layout';
 import { PresItem } from '../components/PresItem';
-import { IconLogo, IconPlus } from '../components/icons';
+import { importPdfFile } from '../components/pdfFile';
+import { IconDoc, IconLogo, IconPlus } from '../components/icons';
 import { todayMadrid } from '../lib/dates';
 import { formatCents } from '../lib/money';
 import { empresaReady } from '../lib/presupuesto';
@@ -21,6 +22,25 @@ export default function Home() {
   const navigate = useNavigate();
   const [paste, setPaste] = useState('');
   const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // «Enviar PDF para firmar»: se elige el archivo aquí mismo y se pasa al atajo con él ya adjunto.
+  const pickPdf = async (file: File | undefined) => {
+    if (!file) return;
+    setPdfBusy(true);
+    setPdfError(null);
+    try {
+      const pdf = await importPdfFile(file);
+      navigate('/enviar-pdf', { state: { pdf } });
+    } catch (e) {
+      setPdfError(e instanceof Error ? e.message : 'No se ha podido adjuntar el PDF.');
+      setPdfBusy(false);
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
 
   const receive = () => {
     const link = extractLinkData(paste);
@@ -57,7 +77,12 @@ export default function Home() {
           <Link to="/presupuestos?estado=enviado" className="stat"><strong>{waiting.length}</strong><span className="muted">Esperando firma</span></Link>
           <Link to="/presupuestos?estado=borrador" className="stat"><strong>{drafts}</strong><span className="muted">Borradores</span></Link>
         </div>
-        <Link to="/nuevo" className="btn primary block"><IconPlus />Nuevo presupuesto</Link>
+        <button type="button" className="btn primary block" onClick={() => fileRef.current?.click()} disabled={pdfBusy}>
+          <IconDoc />{pdfBusy ? 'Leyendo el PDF…' : 'Enviar PDF para firmar'}
+        </button>
+        <input ref={fileRef} type="file" accept="application/pdf,.pdf" className="visually-hidden" aria-label="PDF para enviar a firmar" onChange={(e) => pickPdf(e.target.files?.[0])} />
+        <ErrorBox message={pdfError} />
+        <Link to="/nuevo" className="btn secondary block"><IconPlus />Nuevo presupuesto con partidas</Link>
 
         {waiting.length > 0 && (
           <>

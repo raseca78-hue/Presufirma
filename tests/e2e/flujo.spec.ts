@@ -57,8 +57,12 @@ async function linkFromWhatsApp(p: Page, name: RegExp): Promise<{ phone: string;
   return { phone: u.pathname.slice(1), text, link: link.replace('http://localhost:4173/', '/') };
 }
 
+/** Chrome de escritorio ya abre el menú «Compartir» del sistema y la prueba se quedaría esperando: se fuerza la descarga. */
+const noShare = () => Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true });
+
 async function newClientPage(browser: Browser): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext(mobile);
+  await ctx.addInitScript(noShare);
   const page = await ctx.newPage();
   watch(page, '[cliente]');
   return { ctx, page };
@@ -71,6 +75,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   ctx = await browser.newContext({ ...mobile, serviceWorkers: 'allow' });
+  await ctx.addInitScript(noShare);
   page = await ctx.newPage();
   watch(page, '[empresa]');
 });
@@ -435,6 +440,48 @@ test('presupuesto en PDF: adjuntar, enviar cifrado, el cliente lo ve entero y fi
   pdfShot(path, `${SHOTS}/22-pdf-adjunto-firmado`);
   const clientCopy = await PDFDocument.load(readFileSync(`${SHOTS}/pdf-copia-cliente.pdf`));
   expect(clientCopy.getPageCount()).toBe(3);
+});
+
+test('atajo: enviar un PDF para firmar desde Inicio, con el total leído del PDF', async ({ browser }) => {
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const src = await PDFDocument.create();
+  const font = await src.embedFont(StandardFonts.Helvetica);
+  const pg = src.addPage([595, 842]);
+  const rows: [string, string][] = [['Base imponible', '2.500,00 EUR'], ['IVA 21,00 %', '525,00 EUR'], ['TOTAL PRESUPUESTO', '3.025,00 EUR']];
+  rows.forEach(([a, b], i) => {
+    pg.drawText(a, { x: 60, y: 700 - i * 30, size: 14, font });
+    pg.drawText(b, { x: 400, y: 700 - i * 30, size: 14, font });
+  });
+  const pdfBytes = Buffer.from(await src.save());
+
+  await page.goto('/#/');
+  await page.getByLabel('PDF para enviar a firmar').setInputFiles({ name: 'Reforma_bano-Luis.pdf', mimeType: 'application/pdf', buffer: pdfBytes });
+  await expect(page.getByRole('heading', { name: 'Enviar PDF para firmar' })).toBeVisible();
+  await expect(page.getByTestId('pdf-adjunto')).toContainText('1 página');
+  await expect(page.getByLabel(/Total del presupuesto/)).toHaveValue('3.025,00');
+  await expect(page.getByText('Leído del PDF: compruébalo.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Obra')).toHaveValue('Reforma bano Luis');
+  await page.getByRole('button', { name: 'Enviar por WhatsApp para firmar' }).click();
+  await expect(page.getByText('Indica el nombre del cliente.')).toBeVisible();
+  await page.getByLabel('Cliente', { exact: true }).fill('Luis Gómez');
+  await page.getByLabel('WhatsApp del cliente').fill('611222333');
+  await shot(page, '23-atajo-pdf');
+  await page.getByRole('button', { name: 'Enviar por WhatsApp para firmar' }).click();
+  const out = await linkFromWhatsApp(page, /Abrir WhatsApp/);
+  expect(out.phone).toBe('34611222333');
+  expect(out.text).toContain('«Reforma bano Luis» (total 3.025,00 €)');
+
+  const client = await newClientPage(browser);
+  await client.page.goto(out.link);
+  await expect(client.page.getByTestId('pdf-page')).toHaveCount(1);
+  await expect(client.page.getByTestId('total')).toHaveText('3.025,00 €');
+  await sign(client.page);
+  await client.page.getByRole('checkbox').check();
+  await client.page.getByRole('button', { name: 'Firmar y aceptar' }).click();
+  const back = await linkFromWhatsApp(client.page, /Enviar firma por WhatsApp/);
+  await client.ctx.close();
+  await page.goto(back.link);
+  await expect(page.getByText('¡Presupuesto aceptado!')).toBeVisible();
 });
 
 test('un enlace de PDF cuyo archivo ya no está en el servidor avisa al cliente', async ({ browser }) => {

@@ -2,15 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../db/db';
-import { addArchivo, newDraft, newPartida, RepoError, savePresupuesto } from '../db/repo';
+import { newDraft, newPartida, RepoError, savePresupuesto } from '../db/repo';
 import { ErrorBox, TextArea, TextField } from '../components/Fields';
 import { Loading, NotFound, Screen } from '../components/Layout';
 import { IconDown, IconPlus, IconTrash, IconUp } from '../components/icons';
 import {
   centsToInput, computeTotals, formatCents, lineTotalCents, milliToInput, parseEurosToCents, parseIvaPct, parseQuantityToMilli,
 } from '../lib/money';
-import { MAX_PDF_BYTES, validatePresupuesto, type Errors, type PresupuestoInput } from '../lib/presupuesto';
-import { inspectPdf, PdfError } from '../lib/pdfdoc';
+import { validatePresupuesto, type Errors, type PresupuestoInput } from '../lib/presupuesto';
+import { importPdfFile } from '../components/pdfFile';
 import { formatBytes } from '../lib/browser';
 import { UNIDADES, type Cliente, type PdfAdjunto, type Presupuesto } from '../lib/types';
 
@@ -211,13 +211,10 @@ function EditorForm({ id, initial, restored, estado, onReset }: { id?: string; i
     setPdfBusy(true);
     clearError('pdf');
     try {
-      if (file.size > MAX_PDF_BYTES) throw new PdfError('El PDF pesa más de 15 MB. Reduce su tamaño y vuelve a intentarlo.');
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const { paginas } = await inspectPdf(bytes);
-      const pdf = await addArchivo(db, bytes, file.name, paginas);
+      const pdf = await importPdfFile(file);
       update((s) => ({ ...s, pdf }));
     } catch (e) {
-      setErrors((er) => ({ ...er, pdf: e instanceof PdfError || e instanceof RepoError ? e.message : 'No se ha podido adjuntar el PDF.' }));
+      setErrors((er) => ({ ...er, pdf: e instanceof Error ? e.message : 'No se ha podido adjuntar el PDF.' }));
     } finally {
       setPdfBusy(false);
       if (fileRef.current) fileRef.current.value = '';
